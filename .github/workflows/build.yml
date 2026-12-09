@@ -1,0 +1,16 @@
+name: build
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          xcrun -sdk iphoneos clang -dynamiclib -arch arm64 -arch arm64e \
+            -miphoneos-version-min=11.0 \
+            -framework Foundation -framework UIKit \
+            -o OldAppFix.dylib Tweak.m
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OldAppFix
+          path: OldAppFix.dylib
