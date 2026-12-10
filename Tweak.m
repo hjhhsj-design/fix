@@ -1,35 +1,54 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-// 适配 iPhone Air（440x956 @3x）
-// v3：分辨率修正 + 通用拉宽所有"写死宽度的宽面板"
+// v5 通用版：适配任何 iPhone
+// 只当"系统把 App 扔进缩放兼容模式"（渲染分辨率≠屏幕原生逻辑分辨率）时才介入；
+// 原生适配的机型上完全静默，可放心装在任何设备上。
 
 static CGRect  (*orig_bounds)(UIScreen *, SEL);
 static CGFloat (*orig_scale)(UIScreen *, SEL);
+static BOOL g_fixActive = NO;   // 本机是否需要修正
 
 static CGRect hooked_bounds(UIScreen *self, SEL _cmd) {
-    if (self == UIScreen.mainScreen) return CGRectMake(0, 0, 440, 956);
-    return orig_bounds(self, _cmd);
+    CGRect bounds = orig_bounds(self, _cmd);
+    if (self != UIScreen.mainScreen) return bounds;
+
+    CGSize physical = self.nativeBounds.size;
+    CGFloat nativeScale = self.nativeScale;
+    if (nativeScale <= 0) return bounds;
+
+    CGSize logical = CGSizeMake(physical.width / nativeScale,
+                                physical.height / nativeScale);
+
+    if (fabs(logical.width  - bounds.size.width)  > 0.5 ||
+        fabs(logical.height - bounds.size.height) > 0.5) {
+        g_fixActive = YES;                 // 检测到兼容缩放模式，本机需要修正
+        return (CGRect){ CGPointZero, logical };
+    }
+    return bounds;
 }
 
 static CGFloat hooked_scale(UIScreen *self, SEL _cmd) {
-    if (self == UIScreen.mainScreen) return 3.0;
+    if (self == UIScreen.mainScreen && g_fixActive) {
+        return self.nativeScale;
+    }
     return orig_scale(self, _cmd);
 }
 
-// 递归拉宽：宽度>200pt 的宽面板，比父视图窄就拉满（保留左边距）
+// 布局拉宽：只处理宽度>200pt 的宽面板，保留左右对称边距；仅修正生效时运行
 static void widenLayout(UIView *view) {
-    if (!view) return;
+    if (!view || !g_fixActive) return;
     CGFloat pw = view.bounds.size.width;
-    if (pw < 250) return;  // 父视图不够宽就不往下处理，避免误伤小控件
+    if (pw < 250) return;
     for (UIView *sub in view.subviews) {
         CGRect f = sub.frame;
-        CGFloat target = pw - f.origin.x;
+        CGFloat x = f.origin.x;
+        CGFloat target = (x <= 25) ? (pw - 2 * x) : (pw - x);
         if (f.size.width > 200 && target - f.size.width > 1) {
             f.size.width = target;
             sub.frame = f;
+            sub.autoresizingMask |= UIViewAutoresizingFlexibleWidth;
         }
-        sub.autoresizingMask |= UIViewAutoresizingFlexibleWidth;
         widenLayout(sub);
     }
 }
