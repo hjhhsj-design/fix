@@ -1,13 +1,12 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-// v5 通用版：适配任何 iPhone
-// 只当"系统把 App 扔进缩放兼容模式"（渲染分辨率≠屏幕原生逻辑分辨率）时才介入；
-// 原生适配的机型上完全静默，可放心装在任何设备上。
+// v5.1 通用版：适配任何 iPhone（修复 CGPointZero 链接问题）
+// 只当 App 处于缩放兼容模式时才介入，原生适配的机型上完全静默
 
 static CGRect  (*orig_bounds)(UIScreen *, SEL);
 static CGFloat (*orig_scale)(UIScreen *, SEL);
-static BOOL g_fixActive = NO;   // 本机是否需要修正
+static BOOL g_fixActive = NO;
 
 static CGRect hooked_bounds(UIScreen *self, SEL _cmd) {
     CGRect bounds = orig_bounds(self, _cmd);
@@ -22,8 +21,8 @@ static CGRect hooked_bounds(UIScreen *self, SEL _cmd) {
 
     if (fabs(logical.width  - bounds.size.width)  > 0.5 ||
         fabs(logical.height - bounds.size.height) > 0.5) {
-        g_fixActive = YES;                 // 检测到兼容缩放模式，本机需要修正
-        return (CGRect){ CGPointZero, logical };
+        g_fixActive = YES;
+        return CGRectMake(0, 0, logical.width, logical.height);
     }
     return bounds;
 }
