@@ -1,8 +1,9 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-// v5.1 通用版：适配任何 iPhone（修复 CGPointZero 链接问题）
-// 只当 App 处于缩放兼容模式时才介入，原生适配的机型上完全静默
+// v5.2 通用版：适配任何 iPhone
+// 关键修复：iPhone Air 的缩放模式是"bounds 不变、只降 scale"，
+// 所以必须同时检查 bounds 和 scale，任一不符即介入。
 
 static CGRect  (*orig_bounds)(UIScreen *, SEL);
 static CGFloat (*orig_scale)(UIScreen *, SEL);
@@ -19,17 +20,25 @@ static CGRect hooked_bounds(UIScreen *self, SEL _cmd) {
     CGSize logical = CGSizeMake(physical.width / nativeScale,
                                 physical.height / nativeScale);
 
-    if (fabs(logical.width  - bounds.size.width)  > 0.5 ||
-        fabs(logical.height - bounds.size.height) > 0.5) {
+    BOOL boundsBad = (fabs(logical.width  - bounds.size.width)  > 0.5 ||
+                      fabs(logical.height - bounds.size.height) > 0.5);
+    if (boundsBad) {
         g_fixActive = YES;
         return CGRectMake(0, 0, logical.width, logical.height);
     }
     return bounds;
 }
 
+// scale 不一致也触发（这是 iPhone Air 发虚的真正原因）
 static CGFloat hooked_scale(UIScreen *self, SEL _cmd) {
-    if (self == UIScreen.mainScreen && g_fixActive) {
-        return self.nativeScale;
+    if (self == UIScreen.mainScreen) {
+        CGFloat ns = self.nativeScale;
+        CGFloat cur = orig_scale(self, _cmd);
+        if (ns > 0 && fabs(cur - ns) > 0.01) {
+            g_fixActive = YES;
+            return ns;
+        }
+        return cur;
     }
     return orig_scale(self, _cmd);
 }
